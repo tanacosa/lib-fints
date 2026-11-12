@@ -20,3 +20,8 @@ export * from './mt940parser.js';
 export * from './segment.js';
 export * from './statement.js';
 export * from './upd.js';
+export type {
+	StatementDocument,
+	StatementDocumentRequest,
+	StatementDocumentResponse,
+} from './interactions/accountStatementDocumentInteraction.js';

@@ -4,6 +4,11 @@ import {
 	type AccountBalanceResponse,
 	BalanceInteraction,
 } from './interactions/balanceInteraction.js';
+import {
+	AccountStatementDocumentInteraction,
+	type StatementDocumentRequest,
+	type StatementDocumentResponse,
+} from './interactions/accountStatementDocumentInteraction.js';
 import { CreditCardStatementInteraction } from './interactions/creditcardStatementInteraction.js';
 import type {
 	ClientResponse,
@@ -18,6 +23,8 @@ import {
 import { StatementInteractionCAMT } from './interactions/statementInteractionCAMT.js';
 import { StatementInteractionMT940 } from './interactions/statementInteractionMT940.js';
 import { DKKKU } from './segments/DKKKU.js';
+import { HKEKA } from './segments/HKEKA.js';
+import { HKEKP } from './segments/HKEKP.js';
 import { HKCAZ } from './segments/HKCAZ.js';
 import { HKIDN } from './segments/HKIDN.js';
 import { HKKAZ } from './segments/HKKAZ.js';
@@ -282,6 +289,44 @@ export class FinTSClient {
 			tanReference,
 			tan,
 		)) as StatementResponse;
+	}
+
+	/**
+	 * Checks if the bank supports fetching statement documents (HKEKP PDF, or HKEKA)
+	 */
+	canGetStatementDocuments(pdf = true): boolean {
+		return this.config.isTransactionSupported(pdf ? HKEKP.Id : HKEKA.Id);
+	}
+
+	/**
+	 * Fetches account statement documents (Kontoauszüge).
+	 * @param accountNumber - an account from config.bankingInformation.upd.bankAccounts
+	 * @param request - statement number and year; omit both for the statements not yet collected
+	 * @param pdf - true: HKEKP (PDF statement), false: HKEKA (electronic statement, format in request)
+	 */
+	async getStatementDocuments(
+		accountNumber: string,
+		request: StatementDocumentRequest = {},
+		pdf = true,
+	): Promise<StatementDocumentResponse> {
+		return (await this.startCustomerOrderInteraction(
+			new AccountStatementDocumentInteraction(accountNumber, request, pdf),
+		)) as StatementDocumentResponse;
+	}
+
+	/**
+	 * Continues fetching statement documents when a TAN is required
+	 */
+	async getStatementDocumentsWithTan(
+		tanReference: string,
+		tan?: string,
+		pdf = true,
+	): Promise<StatementDocumentResponse> {
+		return (await this.continueCustomerInteractionWithTan(
+			[pdf ? HKEKP.Id : HKEKA.Id],
+			tanReference,
+			tan,
+		)) as StatementDocumentResponse;
 	}
 
 	private async startCustomerOrderInteraction(
