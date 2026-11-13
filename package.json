@@ -1,6 +1,6 @@
 {
 	"name": "@flutgraben/lib-fints",
-	"version": "1.4.9-flutgraben.0",
+	"version": "1.4.10-flutgraben.0",
 	"description": "Flutgraben fork of lib-fints with HKCCS (SEPA credit transfer), HKIPZ (SEPA Instant), HKVPP and HKEKP/HKEKA (statement documents) built in. Typescript/Javascript client for Online-Banking via FinTS 3.0 PIN/TAN.",
 	"engines": {
 		"node": ">=18.0.0"
