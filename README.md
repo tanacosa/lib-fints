@@ -201,6 +201,8 @@ The following table shows all transactions supported by the FinTSClient interfac
 | **Account Statements**     | `getAccountStatements(accountNumber, from?, to?)`                    | Fetches account transactions/statements for a date range (MT940 or CAMT format) | HKKAZ, HKCAZ               | ✓           | ✓                |
 | **Portfolio**              | `getPortfolio(accountNumber, currency?, priceQuality?, maxEntries?)` | Fetches securities portfolio information for depot accounts                     | HKWPD                      | ✓           | ✓                |
 | **Credit Card Statements** | `getCreditCardStatements(accountNumber, from?)`                      | Fetches credit card statements for credit card accounts                         | DKKKU                      | ✓           | ✓                |
+| **Statement Documents**    | `getStatementDocuments(accountNumber, request?, pdf?)`               | Fetches Kontoauszüge (PDF or electronic); `request.acknowledge` sends the receipt the bank asks for (HKQTG) in the same dialog | HKEKP, HKEKA, HKQTG        | ✓           | ✓                |
+| **Instant Payment Status** | `getInstantPaymentStatus(accountNumber, orderId)`                    | Asks the status of an earlier SEPA instant transfer by the order id the bank returned (HIIPZ); `askAgain` on code 3045 | HKIPS                      | ✓           | ✓                |
 | **TAN Method Selection**   | `selectTanMethod(tanMethodId)`                                       | Selects a TAN method by ID from available methods                               | -                          | ❌          | ❌               |
 | **TAN Media Selection**    | `selectTanMedia(tanMediaName)`                                       | Selects a specific TAN media device by name                                     | -                          | ❌          | ❌               |
 
@@ -214,6 +216,8 @@ For each account-specific transaction, the client provides corresponding `can*` 
 | `canGetAccountStatements(accountNumber?)`    | Checks if account statements fetching is supported (MT940/CAMT) |
 | `canGetPortfolio(accountNumber?)`            | Checks if portfolio information fetching is supported           |
 | `canGetCreditCardStatements(accountNumber?)` | Checks if credit card statements fetching is supported          |
+| `canGetStatementDocuments(pdf?)`             | Checks if statement documents (HKEKP / HKEKA) can be fetched    |
+| `canGetInstantPaymentStatus()`               | Checks if the bank answers instant payment status queries       |
 
 ### Transaction Parameters
 
@@ -268,11 +272,23 @@ Every transaction that supports TAN authentication has a corresponding `*WithTan
 
 The `tan` parameter can be omitted when using decoupled TAN methods.
 
+## Verification of Payee (Namensabgleich)
+
+Payment orders themselves (HKCCS, HKIPZ) are built by the caller on `Dialog` (see `docs/HKCCS.md`). For the name check the library provides the pieces:
+
+- `payeeVerificationFormat(config, 'HKCCS')`: the pain.002 format to ask in, from the bank's HIVPPS; undefined when the bank lists no check for that order.
+- `payeeVerificationRequest(format)`: the HKVPP segment to send immediately before the payment order (with `pollingId` to ask again when the bank checks asynchronously).
+- Every `ClientResponse` carries `payeeVerification` when the bank answered with HIVPP: `result` is `match`, `closeMatch` (with `closeMatchName`), `noMatch`, `notApplicable` (with `notApplicableReason`) or `pending`, plus the `vopId` and the bank's `authorizationNotice`.
+- `payeeVerificationRelease(vopId)`: the HKVPA segment that tells the bank to execute after a mismatch, sent with the same payment order and its HKTAN. Show the person the result and the notice first; the release is their decision.
+
+The segment layouts follow the DK specification "Verification of Payee" (2025) as implemented in python-fints (merged 2025-11-27). They are tested against constructed bank answers, not yet against recorded traffic.
+
 ## Limitations
 
 - Only FinTS 3.0 is supported (older versions may not work)
 - Only PIN/TAN security is supported (including decoupled TAN methods)
-- No support for payment transactions or transfers yet
+- Payment orders have segments (HKCCS, HKIPZ, HKVPP, HKVPA) but no client method: build them on `Dialog`
+- A known segment the client cannot decode (a bank's variant of it) is kept as an unknown segment with a warning, instead of failing the whole message
 
 Implementing further transactions should be straight forward and contributions are highly appreciated
 

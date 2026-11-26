@@ -10,6 +10,10 @@ import {
 	type StatementDocumentResponse,
 } from './interactions/accountStatementDocumentInteraction.js';
 import { CreditCardStatementInteraction } from './interactions/creditcardStatementInteraction.js';
+import {
+	InstantPaymentStatusInteraction,
+	type InstantPaymentStatusResponse,
+} from './interactions/instantPaymentStatusInteraction.js';
 import type {
 	ClientResponse,
 	CustomerOrderInteraction,
@@ -27,6 +31,8 @@ import { HKEKA } from './segments/HKEKA.js';
 import { HKEKP } from './segments/HKEKP.js';
 import { HKCAZ } from './segments/HKCAZ.js';
 import { HKIDN } from './segments/HKIDN.js';
+import { HKIPS } from './segments/HKIPS.js';
+import { HKQTG } from './segments/HKQTG.js';
 import { HKKAZ } from './segments/HKKAZ.js';
 import { HKSAL } from './segments/HKSAL.js';
 import { HKWPD } from './segments/HKWPD.js';
@@ -309,9 +315,10 @@ export class FinTSClient {
 		request: StatementDocumentRequest = {},
 		pdf = true,
 	): Promise<StatementDocumentResponse> {
-		return (await this.startCustomerOrderInteraction(
+		const response = (await this.startCustomerOrderInteraction(
 			new AccountStatementDocumentInteraction(accountNumber, request, pdf),
 		)) as StatementDocumentResponse;
+		return this.withReceipt(response);
 	}
 
 	/**
@@ -322,11 +329,55 @@ export class FinTSClient {
 		tan?: string,
 		pdf = true,
 	): Promise<StatementDocumentResponse> {
-		return (await this.continueCustomerInteractionWithTan(
+		const response = (await this.continueCustomerInteractionWithTan(
 			[pdf ? HKEKP.Id : HKEKA.Id],
 			tanReference,
 			tan,
 		)) as StatementDocumentResponse;
+		return this.withReceipt(response);
+	}
+
+	/** The receipt's own answer, when the statement interaction queued one in the same dialog. */
+	private withReceipt(response: StatementDocumentResponse): StatementDocumentResponse {
+		const receipt = this.currentDialog?.responses.get(HKQTG.Id);
+		if (!receipt || receipt === response) return response;
+		return { ...response, receipt: { success: receipt.success, bankAnswers: receipt.bankAnswers } };
+	}
+
+	/**
+	 * Checks if the bank answers status queries for SEPA instant credit transfers (HKIPS)
+	 */
+	canGetInstantPaymentStatus(): boolean {
+		return this.config.isTransactionSupported(HKIPS.Id);
+	}
+
+	/**
+	 * Asks the status of an earlier SEPA instant credit transfer (HKIPS).
+	 * @param accountNumber - the sending account, from config.bankingInformation.upd.bankAccounts
+	 * @param orderId - the order id the bank returned for the transfer (HIIPZ Auftragsidentifikation)
+	 * @returns the status; `askAgain` when the bank answered 3045 (settlement still under way)
+	 */
+	async getInstantPaymentStatus(
+		accountNumber: string,
+		orderId: string,
+	): Promise<InstantPaymentStatusResponse> {
+		return (await this.startCustomerOrderInteraction(
+			new InstantPaymentStatusInteraction(accountNumber, orderId),
+		)) as InstantPaymentStatusResponse;
+	}
+
+	/**
+	 * Continues an instant payment status query when a TAN is required
+	 */
+	async getInstantPaymentStatusWithTan(
+		tanReference: string,
+		tan?: string,
+	): Promise<InstantPaymentStatusResponse> {
+		return (await this.continueCustomerInteractionWithTan(
+			[HKIPS.Id],
+			tanReference,
+			tan,
+		)) as InstantPaymentStatusResponse;
 	}
 
 	private async startCustomerOrderInteraction(

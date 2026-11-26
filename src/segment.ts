@@ -31,13 +31,29 @@ export function decode(text: string): Segment {
 		};
 	}
 
-	let data = decodeElements(
-		contentText,
-		definition.elements,
-		'+',
-		header.version,
-		header.segId,
-	) as Segment;
+	let data: Segment;
+	try {
+		data = decodeElements(
+			contentText,
+			definition.elements,
+			'+',
+			header.version,
+			header.segId,
+		) as Segment;
+	} catch (e) {
+		// A segment this client knows but cannot read (a bank's variant of it) must not fail the
+		// whole message: a parameter segment arrives with every sign-in. It is kept as unknown.
+		console.warn(
+			`[lib-fints] ${header.segId} v${header.version} could not be decoded and is kept as unknown: ${
+				e instanceof Error ? e.message : String(e)
+			}`,
+		);
+		return <UnknownSegment>{
+			header: { ...header, segId: UnkownId },
+			originalId: header.segId,
+			rawData: contentText,
+		};
+	}
 
 	data.header = header;
 

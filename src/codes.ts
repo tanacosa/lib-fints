@@ -84,3 +84,28 @@ export enum TanProcess {
 	Process4 = '4',
 	Status = 'S',
 }
+
+/**
+ * Status SEPA-Auftrag (v2), as HIIPZ and HIIPS report an instant credit transfer.
+ * FinTS 3.0 Geschäftsvorfälle (2022-04-15), Data Dictionary "Status SEPA-Auftrag".
+ */
+export enum InstantPaymentStatus {
+	/** in Terminierung */
+	Scheduled = 1,
+	/** abgelehnt von erster Inkassostelle */
+	RejectedByFirstAgent = 2,
+	/** in Bearbeitung */
+	InProgress = 3,
+	/** Creditoren-seitig verarbeitet, Buchung veranlasst */
+	ProcessedByCreditorSide = 4,
+	/** R-Transaktion wurde veranlasst */
+	ReturnInitiated = 5,
+	/** Auftrag fehlgeschlagen */
+	Failed = 6,
+	/** Auftrag ausgeführt; Geld für den Zahlungsempfänger verfügbar */
+	Executed = 7,
+	/** Abgelehnt durch Zahlungsdienstleister des Zahlers */
+	RejectedByPayerBank = 8,
+	/** Abgelehnt durch Zahlungsdienstleister des Zahlungsempfängers */
+	RejectedByPayeeBank = 9,
+}

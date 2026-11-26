@@ -31,6 +31,7 @@ export abstract class SegmentDefinition {
 		const elementsText = encodeElements(data, this.elements, '+', data.header.version, [
 			data.header.segId,
 		]);
-		return `${headerText}+${elementsText}'`;
+		// A segment whose data elements are all left out ends after its header (no empty '+').
+		return elementsText ? `${headerText}+${elementsText}'` : `${headerText}'`;
 	}
 }

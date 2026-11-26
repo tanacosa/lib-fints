@@ -2,6 +2,7 @@ import type { BankAnswer } from '../bankAnswer.js';
 import type { FinTSConfig } from '../config.js';
 import type { Dialog } from '../dialog.js';
 import type { Message } from '../message.js';
+import { type PayeeVerification, readPayeeVerification } from '../payeeVerification.js';
 import type { Segment } from '../segment.js';
 import { HITAN, type HITANSegment } from '../segments/HITAN.js';
 import { HNHBK, type HNHBKSegment } from '../segments/HNHBK.js';
@@ -22,6 +23,7 @@ export interface PhotoTan {
  * @property tanReference A reference for the TAN which needs to be provided in the continuation method
  * @property tanChallenge A prompt provided by the bank which should be displayed to the user to enter the TAN
  * @property tanMediaName The name of the TAN media to use for the TAN input
+ * @property payeeVerification The bank's name check (HIVPP), when the message carried one
  */
 export interface ClientResponse {
 	dialogId: string;
@@ -33,6 +35,7 @@ export interface ClientResponse {
 	tanChallenge?: string;
 	tanPhoto?: PhotoTan;
 	tanMediaName?: string;
+	payeeVerification?: PayeeVerification;
 }
 
 export interface StatementResponse extends ClientResponse {
@@ -91,6 +94,12 @@ export abstract class CustomerInteraction {
 	}
 
 	private handleBaseResponse(response: Message): ClientResponse {
+		const base = this.handleBaseAnswer(response);
+		const payeeVerification = readPayeeVerification(response);
+		return payeeVerification ? { ...base, payeeVerification } : base;
+	}
+
+	private handleBaseAnswer(response: Message): ClientResponse {
 		const hnhbk = response.findSegment<HNHBKSegment>(HNHBK.Id);
 		const dialogId = hnhbk?.dialogId ?? '';
 		const bankAnswers = response.getBankAnswers();

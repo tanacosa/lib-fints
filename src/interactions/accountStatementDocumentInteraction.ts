@@ -4,8 +4,13 @@ import type { Segment } from '../segment.js';
 import { HIEKA, type HIEKASegment } from '../segments/HIEKA.js';
 import { HIEKP, type HIEKPSegment } from '../segments/HIEKP.js';
 import { HKEKA, type HKEKASegment, type StatementFormat } from '../segments/HKEKA.js';
+import type { HIEKASParameter } from '../segments/HIEKAS.js';
+import type { HIEKPSParameter } from '../segments/HIEKPS.js';
 import { HKEKP, type HKEKPSegment } from '../segments/HKEKP.js';
-import { type ClientResponse, CustomerOrderInteraction } from './customerInteraction.js';
+import { HKQTG } from '../segments/HKQTG.js';
+import type { ClientResponse } from './customerInteraction.js';
+import { CustomerOrderInteraction } from './customerInteraction.js';
+import { StatementReceiptInteraction } from './statementReceiptInteraction.js';
 
 export interface StatementDocument {
 	/** 1 = MT940, 2 = ISO 8583, 3 = PDF */
@@ -13,12 +18,17 @@ export interface StatementDocument {
 	/** The document bytes */
 	data: Uint8Array;
 	period?: { from: Date; to: Date };
-	/** Present when the bank wants the statement acknowledged (HKQTG); not sent by this client */
+	/** Present when the bank wants the statement acknowledged (HKQTG); see `acknowledge` */
 	receiptCode?: string;
 }
 
 export interface StatementDocumentResponse extends ClientResponse {
 	documents: StatementDocument[];
+	/**
+	 * The receipt (HKQTG) sent after the documents, when the request asked to acknowledge and the
+	 * bank wants one: whether the bank took it, and its answers. Absent when none was sent.
+	 */
+	receipt?: { success: boolean; bankAnswers: ClientResponse['bankAnswers'] };
 }
 
 export interface StatementDocumentRequest {
@@ -27,6 +37,12 @@ export interface StatementDocumentRequest {
 	statementYear?: number;
 	/** HKEKA only; default 3 (PDF) */
 	format?: StatementFormat;
+	/**
+	 * Confirm to the bank, in the same dialog, that the documents arrived (HKQTG), when the bank
+	 * wants it: it sent a receipt code, or its parameters say "Quittierung benötigt". Default false:
+	 * a receipt tells the bank the statement counts as delivered.
+	 */
+	acknowledge?: boolean;
 }
 
 function toBytes(latin1: string): Uint8Array {
@@ -117,15 +133,30 @@ export class AccountStatementDocumentInteraction extends CustomerOrderInteractio
 					receiptCode: s.receiptCode || undefined,
 				});
 			}
-			return;
+		} else {
+			for (const s of response.findAllSegments<HIEKASegment>(HIEKA.Id)) {
+				clientResponse.documents.push({
+					format: s.format as StatementFormat,
+					data: s.format === 3 ? statementPdfBytes(s.document) : toBytes(s.document),
+					period: s.period,
+					receiptCode: s.receiptCode || undefined,
+				});
+			}
 		}
-		for (const s of response.findAllSegments<HIEKASegment>(HIEKA.Id)) {
-			clientResponse.documents.push({
-				format: s.format as StatementFormat,
-				data: s.format === 3 ? statementPdfBytes(s.document) : toBytes(s.document),
-				period: s.period,
-				receiptCode: s.receiptCode || undefined,
-			});
-		}
+		this.queueReceipt(clientResponse.documents);
+	}
+
+	/**
+	 * The receipt refers to the bank's immediately preceding answer (C.9.4), so it is queued as the
+	 * next order of this dialog, only when asked for and only when the bank wants one.
+	 */
+	private queueReceipt(documents: StatementDocument[]) {
+		if (!this.request.acknowledge || documents.length === 0 || !this.dialog) return;
+		const config = this.dialog.config;
+		if (!config.isTransactionSupported(HKQTG.Id)) return;
+		const params = config.getTransactionParameters<HIEKPSParameter | HIEKASParameter>(this.segId);
+		const codes = documents.map((d) => d.receiptCode).filter((c): c is string => !!c);
+		if (codes.length === 0 && !params?.receiptRequired) return;
+		this.dialog.addCustomerInteraction(new StatementReceiptInteraction(codes), true);
 	}
 }
