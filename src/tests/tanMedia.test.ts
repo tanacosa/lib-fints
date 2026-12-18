@@ -4,6 +4,7 @@ import type { BankingInformation } from '../bankingInformation.js';
 import { FinTSClient } from '../client.js';
 import { TanMediaRequirement } from '../codes.js';
 import { FinTSConfig } from '../config.js';
+import { Dialog } from '../dialog.js';
 import { type CustomerMessage, Message } from '../message.js';
 import type { HKTANSegment } from '../segments/HKTAN.js';
 import { registerSegments } from '../segments/registry.js';
@@ -191,5 +192,30 @@ describe('FinTSClient.getTanMedia', () => {
 		await client.synchronize();
 
 		expect(hktanOf(sent[0])?.segId).toBe('HKIDN');
+	});
+});
+
+describe('the TAN media name on an order (fork)', () => {
+	function dialogWith(activeTanMedia: string[], tanMediaName?: string): Dialog {
+		const info = bankingInformation();
+		const method = info.bpd?.supportedTanMethods[0];
+		if (method) method.activeTanMedia = activeTanMedia;
+		return new Dialog(
+			FinTSConfig.fromBankingInformation('product', '1.0', info, 'user', 'pin', 923, tanMediaName),
+		);
+	}
+	const nameOf = (dialog: Dialog) =>
+		(dialog as unknown as { getTanMediaName(): string | undefined }).getTanMediaName();
+
+	it('names the one active medium the bank listed, not a made-up default', () => {
+		expect(nameOf(dialogWith(['iPhone']))).toBe('iPhone');
+	});
+
+	it('keeps a chosen name over the listed one', () => {
+		expect(nameOf(dialogWith(['iPhone'], 'iPhone'))).toBe('iPhone');
+	});
+
+	it('does not guess between two active media', () => {
+		expect(nameOf(dialogWith(['iPhone', 'iPad']))).toBe('default');
 	});
 });

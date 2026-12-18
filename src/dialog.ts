@@ -477,6 +477,11 @@ export class Dialog {
 		return message;
 	}
 
+	private soleActiveTanMedium(): string | undefined {
+		const active = this.config.selectedTanMethod?.activeTanMedia ?? [];
+		return active.length === 1 ? active[0] : undefined;
+	}
+
 	private getTanMediaName(): string | undefined {
 		const requirement =
 			this.config.selectedTanMethod?.tanMediaRequirement ?? TanMediaRequirement.NotAllowed;
@@ -486,7 +491,10 @@ export class Dialog {
 		}
 
 		if (requirement === TanMediaRequirement.Required) {
-			return this.config.tanMediaName ?? 'default';
+			// Fork (flutgraben): with no name chosen, the one active medium the bank listed
+			// (HKTAB, fetched at the dialog's initialisation) is the device it means; a bank
+			// that knows no medium 'default' refuses the order (Sparkasse 9955, 2026-12-18).
+			return this.config.tanMediaName ?? this.soleActiveTanMedium() ?? 'default';
 		}
 
 		return this.config.tanMediaName;
