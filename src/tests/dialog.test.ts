@@ -284,6 +284,98 @@ describe('Dialog', () => {
 		});
 	});
 
+	describe('holdsDialog() and sendNext()', () => {
+		const held = {
+			dialogId: 'MOCK_DIALOG_123',
+			success: true,
+			requiresTan: false,
+			bankAnswers: [{ code: 3093, text: 'Namensabgleich ist noch in Bearbeitung' }],
+		} as ClientResponse;
+		const done = {
+			dialogId: 'MOCK_DIALOG_123',
+			success: true,
+			requiresTan: false,
+			bankAnswers: [{ code: 20, text: 'Der Auftrag wurde ausgeführt.' }],
+		} as ClientResponse;
+
+		it('stops before the dialog end when an interaction holds the dialog', async () => {
+			const order = new SepaAccountInteraction();
+			vi.spyOn(order, 'handleClientResponse').mockReturnValue(held);
+			vi.spyOn(order, 'holdsDialog').mockReturnValue(true);
+			dialog.addCustomerInteraction(order);
+
+			await dialog.start();
+
+			expect(httpClientSendMessageMock).toHaveBeenCalledTimes(2);
+			expect(dialog.currentInteraction).toBe(order);
+			expect(dialog.hasEnded).toBe(false);
+		});
+
+		it('sends the follow-up in place of the held interaction, then ends the dialog', async () => {
+			const order = new SepaAccountInteraction();
+			vi.spyOn(order, 'handleClientResponse').mockReturnValue(held);
+			vi.spyOn(order, 'holdsDialog').mockReturnValue(true);
+			dialog.addCustomerInteraction(order);
+			await dialog.start();
+
+			const followUp = new SepaAccountInteraction();
+			vi.spyOn(followUp, 'handleClientResponse').mockReturnValue(done);
+			const responses = await dialog.sendNext(followUp);
+
+			expect(httpClientSendMessageMock).toHaveBeenCalledTimes(4);
+			expect(dialog.interactions).not.toContain(order);
+			expect(responses.get(followUp.segId)).toBe(done);
+			expect(dialog.hasEnded).toBe(true);
+		});
+
+		it('holds again when the follow-up holds too (a poll still pending)', async () => {
+			const order = new SepaAccountInteraction();
+			vi.spyOn(order, 'handleClientResponse').mockReturnValue(held);
+			vi.spyOn(order, 'holdsDialog').mockReturnValue(true);
+			dialog.addCustomerInteraction(order);
+			await dialog.start();
+
+			const poll = new SepaAccountInteraction();
+			vi.spyOn(poll, 'handleClientResponse').mockReturnValue(held);
+			vi.spyOn(poll, 'holdsDialog').mockReturnValue(true);
+			await dialog.sendNext(poll);
+
+			expect(httpClientSendMessageMock).toHaveBeenCalledTimes(3);
+			expect(dialog.currentInteraction).toBe(poll);
+			expect(dialog.hasEnded).toBe(false);
+		});
+
+		it('stops on a follow-up that asks a TAN, for continue()', async () => {
+			const order = new SepaAccountInteraction();
+			vi.spyOn(order, 'handleClientResponse').mockReturnValue(held);
+			vi.spyOn(order, 'holdsDialog').mockReturnValue(true);
+			dialog.addCustomerInteraction(order);
+			await dialog.start();
+
+			const release = new SepaAccountInteraction();
+			vi.spyOn(release, 'handleClientResponse').mockReturnValue({
+				...done,
+				requiresTan: true,
+				tanReference: 'TAN_REF_9',
+			});
+			const responses = await dialog.sendNext(release);
+
+			expect(responses.get(release.segId)?.tanReference).toBe('TAN_REF_9');
+			expect(dialog.currentInteraction).toBe(release);
+			expect(dialog.hasEnded).toBe(false);
+		});
+
+		it('refuses a follow-up before the dialog started or after it ended', async () => {
+			await expect(dialog.sendNext(new SepaAccountInteraction())).rejects.toThrow(
+				'dialog must be started before a follow-up is sent',
+			);
+			dialog.hasEnded = true;
+			await expect(dialog.sendNext(new SepaAccountInteraction())).rejects.toThrow(
+				'cannot send a follow-up when dialog has already ended',
+			);
+		});
+	});
+
 	describe('addCustomerInteraction()', () => {
 		let sepaAccountInteraction: CustomerOrderInteraction;
 

@@ -60,6 +60,7 @@ export class Dialog {
 		}
 
 		let clientResponse: ClientResponse;
+		let advanced: boolean;
 
 		do {
 			const message = this.createCurrentCustomerMessage();
@@ -70,19 +71,15 @@ export class Dialog {
 			this.dialogId = clientResponse.dialogId;
 			this.responses.set(this.currentInteraction.segId, clientResponse);
 
-			if (clientResponse.success && !clientResponse.requiresTan) {
+			advanced = this.advances(clientResponse);
+			if (advanced) {
 				this.currentInteractionIndex++;
 
 				if (this.currentInteractionIndex > 0) {
 					this.isInitialized = true;
 				}
 			}
-		} while (
-			!this.hasEnded &&
-			this.currentInteractionIndex < this.interactions.length &&
-			clientResponse.success &&
-			!clientResponse.requiresTan
-		);
+		} while (!this.hasEnded && this.currentInteractionIndex < this.interactions.length && advanced);
 
 		return this.responses;
 	}
@@ -105,6 +102,7 @@ export class Dialog {
 		}
 
 		let clientResponse: ClientResponse;
+		let advanced: boolean;
 
 		let isFirstMessage = true;
 
@@ -119,7 +117,8 @@ export class Dialog {
 			this.dialogId = clientResponse.dialogId;
 			this.responses.set(this.currentInteraction.segId, clientResponse);
 
-			if (clientResponse.success && !clientResponse.requiresTan) {
+			advanced = this.advances(clientResponse);
+			if (advanced) {
 				this.currentInteractionIndex++;
 
 				if (this.currentInteractionIndex > 0) {
@@ -128,12 +127,51 @@ export class Dialog {
 			}
 
 			isFirstMessage = false;
-		} while (
-			!this.hasEnded &&
-			this.currentInteractionIndex < this.interactions.length &&
-			clientResponse.success &&
-			!clientResponse.requiresTan
-		);
+		} while (!this.hasEnded && this.currentInteractionIndex < this.interactions.length && advanced);
+
+		return this.responses;
+	}
+
+	/**
+	 * Send a follow-up in this open dialog, in place of the current interaction, which held the
+	 * dialog (holdsDialog) without completing: e.g. the Verification of Payee poll (HKVPP with the
+	 * polling id) or the release (HKVPA with the same order). Like start(), it goes on to the
+	 * interactions after it (the dialog end) once the follow-up completes; a TAN it asks for is
+	 * continued with continue().
+	 */
+	async sendNext(interaction: CustomerInteraction): Promise<Map<string, ClientResponse>> {
+		if (this.hasEnded) {
+			throw Error('cannot send a follow-up when dialog has already ended');
+		}
+
+		if (this.lastMessageNumber === 0) {
+			throw new Error('dialog must be started before a follow-up is sent');
+		}
+
+		interaction.dialog = this;
+		if (this.currentInteractionIndex < this.interactions.length) {
+			this.interactions[this.currentInteractionIndex] = interaction;
+		} else {
+			this.interactions.push(interaction);
+		}
+
+		let clientResponse: ClientResponse;
+		let advanced: boolean;
+
+		do {
+			const message = this.createCurrentCustomerMessage();
+			const responseMessage = await this.httpClient.sendMessage(message);
+			await this.handlePartedMessages(message, responseMessage, this.currentInteraction);
+			clientResponse = this.currentInteraction.handleClientResponse(responseMessage);
+			this.checkEnded(clientResponse);
+			this.dialogId = clientResponse.dialogId;
+			this.responses.set(this.currentInteraction.segId, clientResponse);
+
+			advanced = this.advances(clientResponse);
+			if (advanced) {
+				this.currentInteractionIndex++;
+			}
+		} while (!this.hasEnded && this.currentInteractionIndex < this.interactions.length && advanced);
 
 		return this.responses;
 	}
@@ -302,6 +340,18 @@ export class Dialog {
 			const index = responseMessage.segments.indexOf(partedSegment);
 			responseMessage.segments.splice(index, 1, completeSegment);
 		}
+	}
+
+	/**
+	 * Whether the answer completes the current interaction, so the dialog moves on: it succeeded,
+	 * asks no TAN, and the interaction does not hold the dialog for a follow-up.
+	 */
+	private advances(response: ClientResponse): boolean {
+		return (
+			response.success &&
+			!response.requiresTan &&
+			!(this.currentInteraction?.holdsDialog(response) ?? false)
+		);
 	}
 
 	private checkEnded(response: ClientResponse) {

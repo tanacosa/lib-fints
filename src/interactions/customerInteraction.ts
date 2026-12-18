@@ -68,6 +68,15 @@ export abstract class CustomerInteraction {
 		return clientResponse;
 	}
 
+	/**
+	 * Whether the dialog stops after this answer so the caller can send a follow-up in the same
+	 * dialog (Dialog.sendNext) before it ends: e.g. a payment order whose Verification of Payee is
+	 * still running (poll with the polling id) or waits for the release (HKVPA). Default: never.
+	 */
+	holdsDialog(_clientResponse: ClientResponse): boolean {
+		return false;
+	}
+
 	protected abstract createSegments(config: FinTSConfig): Segment[];
 	protected abstract handleResponse(response: Message, clientResponse: ClientResponse): void;
 
