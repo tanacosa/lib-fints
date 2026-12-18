@@ -31,29 +31,13 @@ export function decode(text: string): Segment {
 		};
 	}
 
-	let data: Segment;
-	try {
-		data = decodeElements(
-			contentText,
-			definition.elements,
-			'+',
-			header.version,
-			header.segId,
-		) as Segment;
-	} catch (e) {
-		// A segment this client knows but cannot read (a bank's variant of it) must not fail the
-		// whole message: a parameter segment arrives with every sign-in. It is kept as unknown.
-		console.warn(
-			`[lib-fints] ${header.segId} v${header.version} could not be decoded and is kept as unknown: ${
-				e instanceof Error ? e.message : String(e)
-			}`,
-		);
-		return <UnknownSegment>{
-			header: { ...header, segId: UnkownId },
-			originalId: header.segId,
-			rawData: contentText,
-		};
-	}
+	let data = decodeElements(
+		contentText,
+		definition.elements,
+		'+',
+		header.version,
+		header.segId,
+	) as Segment;
 
 	data.header = header;
 
@@ -77,7 +61,7 @@ export function encode(data: Segment): string {
 }
 
 export function segmentToString(segment: Segment): string {
-	const keyedSegment = segment as { [key: string]: unknown };
+	const keyedSegment = withoutCredentials(segment) as { [key: string]: unknown };
 
 	const number = segment.header.segNr?.toString() ?? '?';
 	const segId =
@@ -108,4 +92,23 @@ export function segmentToString(segment: Segment): string {
 
 	text += `; ${texts.filter((text) => !!text).join('; ')}`;
 	return text;
+}
+
+/**
+ * The signature end (HNSHA) carries the PIN and TAN. They are replaced before a segment
+ * is turned into text, so debug output never shows them.
+ */
+function withoutCredentials(segment: Segment): Segment {
+	if (segment.header.segId !== 'HNSHA') {
+		return segment;
+	}
+	const signature = (segment as { customSignature?: { pin?: string; tan?: string } })
+		.customSignature;
+	if (!signature) {
+		return segment;
+	}
+	return {
+		...segment,
+		customSignature: { pin: '***', ...(signature.tan ? { tan: '***' } : {}) },
+	} as Segment;
 }

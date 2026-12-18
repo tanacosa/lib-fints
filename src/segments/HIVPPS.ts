@@ -9,21 +9,24 @@ import {
 export type HIVPPSSegment = BusinessTransactionParameterSegment<HIVPPSParameter>;
 
 export type HIVPPSParameter = {
-	maxTransactionsOptIn?: number;
-	structuredNotice?: boolean;
-	/** Art der Lieferung Payment Status Report: V complete, S piecemeal */
-	reportDelivery?: string;
-	batchPaymentAllowed?: boolean;
-	entryCountAllowed?: boolean;
-	/** The pain.002 descriptor(s) the bank reports in */
-	supportedReportFormats?: string;
-	/** VOP-pflichtiger Zahlungsverkehrsauftrag: the payment orders that need a name check (e.g. HKCCS) */
-	vopRequiredOrders?: string[];
+	/** The largest number of transactions in a batch that may be checked (opt-in) */
+	maxOptInTransactions: number;
+	/** Whether the notice text may contain formatting tags (<br>, <b>, <ul> and the like) */
+	noticeStructured: boolean;
+	/** How a pain.002 spread over several polls arrives: V complete each time, S in steps */
+	reportDelivery: string;
+	/** Whether a batch with a single transaction is allowed */
+	batchWithSingleOrderAllowed: boolean;
+	/** Whether HKVPP may limit the number of entries */
+	entryCountAllowed: boolean;
+	/** The pain.002 format the bank reports results in */
+	supportedReportFormats: string;
+	/** The payment orders that must be checked, by segment ID, such as HKCCS */
+	vopRequiredTransactions: string[];
 };
 
 /**
- * Parameters for the Verification of Payee request (Namensabgleich Prüfauftrag Parameter).
- * Field order as implemented in python-fints (HIVPPS1).
+ * Parameters for the HKVPP business transaction (Verification of Payee), DK VoP spec C.10.7
  */
 export class HIVPPS extends BusinessTransactionParameter {
 	static Id = 'HIVPPS';
@@ -31,13 +34,13 @@ export class HIVPPS extends BusinessTransactionParameter {
 
 	constructor() {
 		super(HIVPPS.Id, [
-			new Numeric('maxTransactionsOptIn', 0, 1, 7),
-			new YesNo('structuredNotice', 0, 1),
-			new AlphaNumeric('reportDelivery', 0, 1, 1),
-			new YesNo('batchPaymentAllowed', 0, 1),
-			new YesNo('entryCountAllowed', 0, 1),
-			new AlphaNumeric('supportedReportFormats', 0, 1, 1024),
-			new AlphaNumeric('vopRequiredOrders', 0, 99, 6),
+			new Numeric('maxOptInTransactions', 1, 1, 7),
+			new YesNo('noticeStructured', 1, 1),
+			new AlphaNumeric('reportDelivery', 1, 1, 1),
+			new YesNo('batchWithSingleOrderAllowed', 1, 1),
+			new YesNo('entryCountAllowed', 1, 1),
+			new AlphaNumeric('supportedReportFormats', 1, 1, 1024),
+			new AlphaNumeric('vopRequiredTransactions', 1, 999, 6),
 		]);
 	}
 }

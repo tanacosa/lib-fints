@@ -1,8 +1,10 @@
 import type { BankAnswer } from '../bankAnswer.js';
 import type { FinTSConfig } from '../config.js';
 import type { Dialog } from '../dialog.js';
-import type { Message } from '../message.js';
+import type { CustomerMessage, Message } from '../message.js';
 import { type PayeeVerification, readPayeeVerification } from '../payeeVerification.js';
+import type { RawDocument } from '../rawDocument.js';
+import { type ResponseError, toResponseError } from '../responseError.js';
 import type { Segment } from '../segment.js';
 import { HITAN, type HITANSegment } from '../segments/HITAN.js';
 import { HNHBK, type HNHBKSegment } from '../segments/HNHBK.js';
@@ -34,12 +36,34 @@ export interface ClientResponse {
 	tanReference?: string;
 	tanChallenge?: string;
 	tanPhoto?: PhotoTan;
+	/**
+	 * The raw HHD UC challenge from HITAN, untouched. photoTAN banks put an
+	 * image container here (see tanPhoto), chipTAN banks the flicker code data
+	 * (HHD 1.3/1.4 start code and data elements) that a client renders as the
+	 * optical flicker animation. Only this raw form is usable for chipTAN.
+	 */
+	tanChallengeHhdUc?: string;
 	tanMediaName?: string;
+	/**
+	 * Set when the bank's answer was received but could not be processed, e.g. a statement
+	 * that does not parse. `success` is false then. Bank-side problems are reported in
+	 * `bankAnswers` instead. `cause` holds the original error.
+	 */
+	error?: ResponseError;
+	/** The bank's name check (HIVPP) as this client reads it, when the message carried one */
 	payeeVerification?: PayeeVerification;
 }
 
 export interface StatementResponse extends ClientResponse {
 	statements: Statement[];
+	/**
+	 * The statement documents exactly as the bank sent them: one CAMT XML document per
+	 * booking day (already decoded to a string), or the MT940 stream as one document.
+	 * Lets callers run their own parser, e.g. to read fields the built-in parsers skip
+	 * or to treat downloaded and uploaded statements alike. `bytes` are the exact bytes of the
+	 * bank before any decoding, for archiving and hashing.
+	 */
+	rawDocuments?: RawDocument[];
 }
 
 export abstract class CustomerInteraction {
@@ -59,7 +83,16 @@ export abstract class CustomerInteraction {
 		);
 
 		if (clientResponse.success && !clientResponse.requiresTan) {
-			this.handleResponse(message, clientResponse);
+			try {
+				this.handleResponse(message, clientResponse);
+			} catch (error) {
+				// The bank answered, but its answer could not be processed. This is reported as a
+				// failed response, not thrown, so callers have one place to look and whatever the
+				// interaction already put into the response (e.g. raw documents) stays available.
+				clientResponse.success = false;
+				clientResponse.error = toResponseError(error);
+				this.prepareFailedResponse(clientResponse);
+			}
 		}
 
 		clientResponse.bankingInformationUpdated =
@@ -69,13 +102,47 @@ export abstract class CustomerInteraction {
 	}
 
 	/**
-	 * Whether the dialog stops after this answer so the caller can send a follow-up in the same
-	 * dialog (Dialog.sendNext) before it ends: e.g. a payment order whose Verification of Payee is
-	 * still running (poll with the polling id) or waits for the release (HKVPA). Default: never.
+	 * Whether the dialog has to stop after this response for a decision of the caller,
+	 * although the response was successful and needs no TAN. The dialog stays open; the
+	 * caller continues it with `Dialog.continueWith()` or ends it with `Dialog.end()`.
+	 * @param _clientResponse the response just handled by this interaction
 	 */
-	holdsDialog(_clientResponse: ClientResponse): boolean {
+	awaitsCaller(_clientResponse: ClientResponse): boolean {
 		return false;
 	}
+
+	/**
+	 * Whether the message with this interaction's segments carries an HKTAN (process 4),
+	 * given what the bank's parameters say for its transaction. Called after `getSegments()`.
+	 * @param tanRequired whether the BPD require a TAN for the interaction's transaction
+	 */
+	needsTanSegment(tanRequired: boolean): boolean {
+		return tanRequired;
+	}
+
+	/**
+	 * Segments to send along with the TAN when this interaction is continued with
+	 * `Dialog.continue()`, placed before the HKTAN segment
+	 * @param _config the configuration of the dialog
+	 */
+	getTanMessageSegments(_config: FinTSConfig): Segment[] {
+		return [];
+	}
+
+	/**
+	 * Sees every message with this interaction's segments right before it is sent, the
+	 * repetition of a message for a parted answer included
+	 * @param _message the message, complete; its segments are numbered by position
+	 * @throws Error to refuse it: the message is not sent and takes no message number
+	 */
+	beforeSend(_message: CustomerMessage): void {}
+
+	/**
+	 * Called with a response that failed before the bank's answer could be turned into a result,
+	 * so the fields that callers read from this kind of response are present and empty. Does
+	 * nothing by default.
+	 */
+	prepareFailedResponse(_response: ClientResponse): void {}
 
 	protected abstract createSegments(config: FinTSConfig): Segment[];
 	protected abstract handleResponse(response: Message, clientResponse: ClientResponse): void;
@@ -135,6 +202,7 @@ export abstract class CustomerInteraction {
 						bankAnswers.find((answer) => answer.code === 3957)?.text ??
 						'',
 					tanPhoto: hitan.challengeHhdUc ? this.parseHHDUC(hitan.challengeHhdUc) : undefined,
+					tanChallengeHhdUc: hitan.challengeHhdUc,
 					tanMediaName: hitan.tanMedia,
 				};
 			} else {

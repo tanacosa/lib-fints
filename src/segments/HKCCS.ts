@@ -9,25 +9,23 @@ import { SegmentDefinition } from '../segmentDefinition.js';
 
 export type HKCCSSegment = Segment & {
 	account: InternationalAccount;
+	/** The URN of the pain.001 schema the message follows, one of those listed in HISPAS */
 	sepaDescriptor: string;
+	/** The pain.001 document as a byte string (UTF-8 bytes, one character per byte) */
 	sepaPainMessage: string;
 };
 
 /**
- * Submit SEPA credit transfer (pain.001).
+ * SEPA credit transfer, single (Einzelüberweisung), FinTS 3.0 C.10.2.1
  *
- * Initiates a single SEPA wire transfer. The recipient account, amount
- * and reference are carried inside the pain.001 XML payload — the FinTS
- * segment itself only carries the sender account, the SEPA format
- * descriptor and the XML message.
+ * The segment carries only the debtor account, the schema descriptor and the pain.001
+ * document. Payee, amount and remittance information live in the document, and its
+ * debtor IBAN and BIC must match the account given here. An order to be executed as
+ * soon as possible carries the requested execution date 1999-01-01; any other date is
+ * rejected with 9150 (the specification says so, and PR #27 observed it at one bank,
+ * Sparkasse Berlin). Scheduled transfers are a separate business transaction (HKCSE).
  *
- * Sparkasse Berlin quirks (validated 2026-04-09, 1500 EUR live transfer):
- *  - Must be preceded by HKVPP declaring the pain.002 response descriptor.
- *  - pain.001 `ReqdExctnDt` must be the sentinel `1999-01-01` (real dates
- *    are rejected with code 9150).
- *  - TAN method 923 (pushTAN) is required for all transfers.
- *
- * See docs/HKCCS.md for the full protocol notes.
+ * The bank answers with return codes only, there is no data segment in the response.
  */
 export class HKCCS extends SegmentDefinition {
 	static Id = 'HKCCS';
@@ -39,6 +37,6 @@ export class HKCCS extends SegmentDefinition {
 	elements = [
 		new InternationalAccountGroup('account', 1, 1),
 		new AlphaNumeric('sepaDescriptor', 1, 1, 256),
-		new Binary('sepaPainMessage', 1, 1, 99999),
+		new Binary('sepaPainMessage', 1, 1),
 	];
 }

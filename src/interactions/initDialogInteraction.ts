@@ -9,17 +9,20 @@ import type { Segment } from '../segment.js';
 import type { BusinessTransactionParameterSegment } from '../segments/businessTransactionParameter.js';
 import { HIBPA, type HIBPASegment } from '../segments/HIBPA.js';
 import { HIKIM, type HIKIMSegment } from '../segments/HIKIM.js';
-import { HIKOM, type HIKOMSegment } from '../segments/HIKOM.js';
+import { HIKOM, type HIKOMSegment, HTTPS_SERVICE } from '../segments/HIKOM.js';
 import { HIPINS, type HIPINSSegment } from '../segments/HIPINS.js';
 import { HISYN, type HISYNSegment } from '../segments/HISYN.js';
 import { HITANS, type HITANSSegment, type HitansTanMethod } from '../segments/HITANS.js';
 import { HIUPA, type HIUPASegment } from '../segments/HIUPA.js';
 import { HIUPD, type HIUPDSegment } from '../segments/HIUPD.js';
+import { HIVPPS, type HIVPPSParameter } from '../segments/HIVPPS.js';
 import { HKIDN, type HKIDNSegment } from '../segments/HKIDN.js';
 import { HKSPA } from '../segments/HKSPA.js';
 import { HKSYN, type HKSYNSegment } from '../segments/HKSYN.js';
 import { HKTAB } from '../segments/HKTAB.js';
+import { HKVPP } from '../segments/HKVPP.js';
 import { HKVVB, type HKVVBSegment } from '../segments/HKVVB.js';
+import { getSegmentDefinition } from '../segments/registry.js';
 import type { TanMethod } from '../tanMethod.js';
 import { type ClientResponse, CustomerInteraction } from './customerInteraction.js';
 import { SepaAccountInteraction } from './sepaAccountInteraction.js';
@@ -52,7 +55,7 @@ export class InitDialogInteraction extends CustomerInteraction {
 
 		const hkvvb: HKVVBSegment = {
 			header: { segId: HKVVB.Id, segNr: 0, version: HKVVB.Version },
-			bpdVersion: init.bankingInformation.bpd?.version ?? 0,
+			bpdVersion: this.needsFullBpd(init) ? 0 : (init.bankingInformation.bpd?.version ?? 0),
 			updVersion: init.bankingInformation.upd?.version ?? 0,
 			dialogLanguage: Language.Default,
 			productId: init.productId,
@@ -71,6 +74,30 @@ export class InitDialogInteraction extends CustomerInteraction {
 		}
 
 		return segments;
+	}
+
+	/**
+	 * Whether a synchronization asks for the whole BPD again although a version is cached:
+	 * an earlier release saved the version of HIVPPS without its content, and the bank
+	 * sends the BPD only when the version asked for is older than its own. Only for a
+	 * version of HIVPPS this library reads: the parameters of any other stay unread.
+	 */
+	private needsFullBpd(init: FinTSConfig): boolean {
+		if (!this.syncSystemId || !init.isTransactionSupported(HKVPP.Id)) {
+			return false;
+		}
+
+		const readable = getSegmentDefinition(HIVPPS.Id)?.version ?? 0;
+		const versions =
+			init.bankingInformation.bpd?.allowedTransactions.find((t) => t.transId === HKVPP.Id)
+				?.versions ?? [];
+
+		if (!versions.some((version) => version <= readable)) {
+			return false;
+		}
+
+		const params = init.getTransactionParameters<HIVPPSParameter>(HKVPP.Id);
+		return !Array.isArray(params?.vopRequiredTransactions);
 	}
 
 	handleResponse(response: Message, clientResponse: InitResponse) {
@@ -116,12 +143,16 @@ export class InitDialogInteraction extends CustomerInteraction {
 				);
 			});
 
+			// The PIN goes to this address in every later dialog, so the bank's HIKOM entries are only
+			// followed when the caller asked for it, and then only an HTTPS entry (service 3).
 			let bankingUrl = this.config.bankingUrl;
-			const hikom = response.findSegment<HIKOMSegment>(HIKOM.Id);
-			if (hikom) {
-				bankingUrl = hikom?.comParams.address;
-				if (!bankingUrl.toLowerCase().startsWith('https://')) {
-					bankingUrl = `https://${bankingUrl}`;
+			if (this.config.followBankEndpoint) {
+				const hikom = response.findSegment<HIKOMSegment>(HIKOM.Id);
+				const https = hikom?.comParams.find((entry) => entry.service === HTTPS_SERVICE);
+				if (https) {
+					bankingUrl = https.address.toLowerCase().startsWith('https://')
+						? https.address
+						: `https://${https.address}`;
 				}
 			}
 
@@ -189,22 +220,24 @@ export class InitDialogInteraction extends CustomerInteraction {
 
 		if (hiupa) {
 			const hiupds = response.findAllSegments<HIUPDSegment>(HIUPD.Id);
-			const accounts: BankAccount[] = hiupds.map((upd) => {
-				return {
-					accountNumber: upd.account.accountNumber,
-					subAccountId: upd.account.subAccountId,
-					bank: upd.account.bank,
-					iban: upd.iban,
-					customerId: upd.customerId,
-					accountType: finTsAccountTypeToEnum(upd.accountType),
-					currency: upd.currency,
-					holder1: upd.accountHolder1,
-					holder2: upd.accountHolder2,
-					product: upd.accountProduct,
-					limit: upd.accountLimit,
-					allowedTransactions: upd.allowedTransactions?.filter((t) => !!t),
-				};
-			});
+			const accounts: BankAccount[] = hiupds
+				.filter((upd) => upd.account)
+				.map((upd) => {
+					return {
+						accountNumber: upd.account.accountNumber,
+						subAccountId: upd.account.subAccountId,
+						bank: upd.account.bank,
+						iban: upd.iban,
+						customerId: upd.customerId,
+						accountType: finTsAccountTypeToEnum(upd.accountType),
+						currency: upd.currency,
+						holder1: upd.accountHolder1,
+						holder2: upd.accountHolder2,
+						product: upd.accountProduct,
+						limit: upd.accountLimit,
+						allowedTransactions: upd.allowedTransactions?.filter((t) => !!t),
+					};
+				});
 
 			const upd = {
 				version: hiupa.updVersion,
@@ -223,6 +256,12 @@ export class InitDialogInteraction extends CustomerInteraction {
 		this.config.bankingInformation.bankMessages = bankMessages;
 
 		clientResponse.bankingInformation = this.config.bankingInformation;
+
+		// A dialog opened for a PIN/TAN management order carries only that order (FinTS
+		// PIN/TAN chapter B.4.3.1)
+		if (this.dialog?.initTanReference !== undefined) {
+			return;
+		}
 
 		if (
 			this.config.selectedTanMethod &&

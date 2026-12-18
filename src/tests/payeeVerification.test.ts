@@ -121,7 +121,7 @@ describe('HIVPPS v1 (the bank’s parameters)', () => {
 	it('decodes the formats and the orders that need a name check', () => {
 		expect(hivpps.params).toMatchObject({
 			supportedReportFormats: PSR,
-			vopRequiredOrders: ['HKCCS', 'HKIPZ'],
+			vopRequiredTransactions: ['HKCCS', 'HKIPZ'],
 		});
 	});
 

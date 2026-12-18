@@ -1,5 +1,6 @@
 import type { FinTSConfig } from './config.js';
 import type { TimeStamp } from './dataGroups/TimeStamp.js';
+import { extractVopResult } from './interactions/vopCheck.js';
 import type { Message } from './message.js';
 import { HIVPP, type HIVPPSegment } from './segments/HIVPP.js';
 import type { HIVPPSParameter } from './segments/HIVPPS.js';
@@ -51,7 +52,7 @@ export function readPayeeVerification(message: Message): PayeeVerification | und
 	const hivpp = message.findSegment<HIVPPSegment>(HIVPP.Id);
 	if (!hivpp) return undefined;
 	const code = hivpp.singleResult?.result;
-	return {
+	const verification: PayeeVerification = {
 		result: code ? RESULTS[code] : undefined,
 		resultCode: code,
 		vopId: hivpp.vopId,
@@ -59,12 +60,29 @@ export function readPayeeVerification(message: Message): PayeeVerification | und
 		pollingId: hivpp.pollingId,
 		waitSeconds: hivpp.waitSeconds,
 		closeMatchName: hivpp.singleResult?.closeMatchName,
-		recipientIban: hivpp.singleResult?.recipientIban,
+		recipientIban: hivpp.singleResult?.iban,
 		otherIdentification: hivpp.singleResult?.otherIdentification,
 		notApplicableReason: hivpp.singleResult?.notApplicableReason,
-		authorizationNotice: hivpp.authorizationNotice,
+		authorizationNotice: hivpp.notice,
 		paymentStatusReport: hivpp.paymentStatusReport,
 	};
+	// A final answer (it carries the VoP ID) is read the library's way, from the single result,
+	// the pain.002 report or both; where they disagree the one that is not a match wins.
+	// An answer it cannot read keeps the fields above, and no result where there was none.
+	if (hivpp.vopId && (hivpp.singleResult || hivpp.paymentStatusReport)) {
+		try {
+			const read = extractVopResult(hivpp, hivpp.notice, false);
+			verification.result = read.result;
+			verification.resultCode = read.code ?? verification.resultCode;
+			verification.closeMatchName = read.suggestedName ?? verification.closeMatchName;
+			verification.recipientIban = read.iban ?? verification.recipientIban;
+			verification.notApplicableReason =
+				read.notApplicableReason ?? verification.notApplicableReason;
+		} catch {
+			// left as the single result says
+		}
+	}
+	return verification;
 }
 
 /**
@@ -77,7 +95,10 @@ export function payeeVerificationFormat(
 ): string | undefined {
 	const params = config.getTransactionParameters<HIVPPSParameter>(HKVPP.Id);
 	if (!params) return undefined;
-	if (params.vopRequiredOrders?.length && !params.vopRequiredOrders.includes(orderSegId))
+	if (
+		params.vopRequiredTransactions?.length &&
+		!params.vopRequiredTransactions.includes(orderSegId)
+	)
 		return undefined;
 	return params.supportedReportFormats || undefined;
 }
@@ -89,9 +110,9 @@ export function payeeVerificationRequest(
 ): HKVPPSegment {
 	return {
 		header: { segId: HKVPP.Id, segNr: 0, version: HKVPP.Version },
-		sepaDescriptor,
+		supportedReports: [sepaDescriptor],
 		pollingId: opts.pollingId,
-		resumePoint: opts.resumePoint,
+		touchdownPoint: opts.resumePoint,
 	};
 }
 

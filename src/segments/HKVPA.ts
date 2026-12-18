@@ -3,16 +3,16 @@ import type { Segment } from '../segment.js';
 import { SegmentDefinition } from '../segmentDefinition.js';
 
 export type HKVPASegment = Segment & {
-	/** VOP-ID from the HIVPP answer */
+	/** The VoP ID from the final HIVPP */
 	vopId: string;
 };
 
 /**
- * Verification of Payee release (Namensabgleich Ausführungsauftrag): the client tells the bank to
- * execute the payment order although the name check did not match cleanly (or the bank asked for
- * a release anyway). Sent with the same payment order and its HKTAN.
+ * Verification of Payee, execution order (Namensabgleich Ausführungsauftrag), DK VoP spec C.10.7
  *
- * Source: FinTS 3.0 Schnittstellenspezifikation, Verification of Payee (DK, 2025); python-fints HKVPA1.
+ * Authorises the payment order the bank has checked. It goes in the same message as
+ * the identical payment order (and HKTAN), or, after a match where the bank asks for a
+ * TAN straight away, with the TAN. The bank answers with return codes only.
  */
 export class HKVPA extends SegmentDefinition {
 	static Id = 'HKVPA';

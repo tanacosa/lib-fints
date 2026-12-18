@@ -1,3 +1,5 @@
+import { nationalAccount } from '../accountDescriptor.js';
+import { type AccountRef, describeAccount } from '../bankAccount.js';
 import type { FinTSConfig } from '../config.js';
 import type { Message } from '../message.js';
 import { type Holding, Mt535Parser, type StatementOfHoldings } from '../mt535parser.js';
@@ -34,7 +36,7 @@ export interface PortfolioResponse extends ClientResponse {
  */
 export class PortfolioInteraction extends CustomerOrderInteraction {
 	constructor(
-		public accountNumber: string,
+		public account: AccountRef,
 		private currency?: string,
 		private priceQuality?: '1' | '2',
 		private maxEntries?: number,
@@ -44,14 +46,14 @@ export class PortfolioInteraction extends CustomerOrderInteraction {
 	}
 
 	createSegments(config: FinTSConfig): Segment[] {
-		const bankAccount = config.getBankAccount(this.accountNumber);
-		if (!config.isAccountTransactionSupported(this.accountNumber, this.segId)) {
+		const bankAccount = config.getBankAccount(this.account);
+		if (!config.isAccountTransactionSupported(this.account, this.segId)) {
 			throw Error(
-				`Account ${this.accountNumber} does not support business transaction '${this.segId}'`,
+				`Account ${describeAccount(this.account)} does not support business transaction '${this.segId}'`,
 			);
 		}
 
-		const depotAccount = { ...bankAccount, iban: undefined }; // HKWPD uses KTV which doesn't have IBAN
+		const depotAccount = nationalAccount(bankAccount); // HKWPD uses KTV, which has no IBAN
 
 		const version = config.getMaxSupportedTransactionVersion(HKWPD.Id);
 
@@ -72,17 +74,23 @@ export class PortfolioInteraction extends CustomerOrderInteraction {
 	}
 
 	handleResponse(response: Message, clientResponse: PortfolioResponse): void {
-		const hiwpdSegment = response.findSegment<HIWPDSegment>(HIWPD.Id);
+		// A response the bank spread over several messages arrives as several HIWPD
+		// segments carrying one continuous MT535 stream, so their payloads are joined.
+		const portfolioStatement = response
+			.findAllSegments<HIWPDSegment>(HIWPD.Id)
+			.map((segment) => segment.portfolioStatement)
+			.filter((statement) => !!statement)
+			.join('');
 
-		if (hiwpdSegment?.portfolioStatement) {
+		if (portfolioStatement) {
 			try {
 				// Parse the MT535 data
-				const parser = new Mt535Parser(hiwpdSegment.portfolioStatement);
+				const parser = new Mt535Parser(portfolioStatement);
 				clientResponse.portfolioStatement = parser.parse();
 			} catch (error) {
 				console.warn('Failed to parse MT535 portfolio statement:', error);
 				// Fallback: provide raw data if parsing fails
-				clientResponse.rawMT535Data = hiwpdSegment.portfolioStatement;
+				clientResponse.rawMT535Data = portfolioStatement;
 			}
 		}
 	}

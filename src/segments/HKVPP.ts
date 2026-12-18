@@ -1,31 +1,33 @@
 import { AlphaNumeric } from '../dataElements/AlphaNumeric.js';
 import { Binary } from '../dataElements/Binary.js';
 import { Numeric } from '../dataElements/Numeric.js';
+import { DataGroup } from '../dataGroups/DataGroup.js';
 import type { Segment } from '../segment.js';
 import { SegmentDefinition } from '../segmentDefinition.js';
 
 export type HKVPPSegment = Segment & {
-	/**
-	 * Unterstützte Payment Status Reports: the pain.002 descriptor the client reads the bank's
-	 * report in (one entry; the group allows up to 99). The bank lists its own in HIVPPS.
-	 */
-	sepaDescriptor: string;
-	/** Polling-ID from an earlier HIVPP, when the bank checks asynchronously and is asked again */
+	/** The URNs of the pain.002 schemas the client accepts for the result */
+	supportedReports: string[];
+	/** The polling ID from an earlier HIVPP, required when asking again for a pending result */
 	pollingId?: string;
-	/** Maximale Anzahl Einträge (batch reports only) */
+	/** Only allowed where HIVPPS says entryCountAllowed */
 	maxEntries?: number;
-	/** Aufsetzpunkt from code 3040, when the bank answered in parts */
-	resumePoint?: string;
+	/** The touchdown point the bank returned with code 3040, required when asking again */
+	touchdownPoint?: string;
 };
 
 /**
- * Verification of Payee request (Namensabgleich Prüfauftrag), sent in the same message
- * immediately before the payment order it checks (HKCCS, HKIPZ, …). The bank answers with HIVPP.
- * When the result is not a clean match the bank waits for HKVPA (the release) before it
- * executes the order.
+ * Verification of Payee, check request (Namensabgleich Prüfauftrag), DK VoP spec C.10.7
  *
- * Source: FinTS 3.0 Schnittstellenspezifikation, Verification of Payee (DK, 2025). Field order as
- * implemented in python-fints (HKVPP1, merged 2025-11-27), which runs against German banks.
+ * Sent in the same message as, and right before, the payment order it checks
+ * (followed by HKTAN). When the bank has not finished the check yet it hands out a
+ * polling ID and a touchdown point (code 3040), and HKVPP alone is sent again with
+ * both until a HIVPP with a VoP ID arrives.
+ *
+ * The touchdown point is deliberately not called `continuationMark`: the dialog
+ * treats an order segment with that element as one whose response the bank may part,
+ * and repeats the whole message on 3040. Repeating the message that carries the
+ * payment order would submit it again and start a new check.
  */
 export class HKVPP extends SegmentDefinition {
 	static Id = 'HKVPP';
@@ -35,9 +37,9 @@ export class HKVPP extends SegmentDefinition {
 	}
 	version = HKVPP.Version;
 	elements = [
-		new AlphaNumeric('sepaDescriptor', 1, 1, 256),
+		new DataGroup('supportedReports', [new AlphaNumeric('descriptor', 1, 99, 256)], 1, 1),
 		new Binary('pollingId', 0, 1),
 		new Numeric('maxEntries', 0, 1, 4),
-		new AlphaNumeric('resumePoint', 0, 1, 35),
+		new AlphaNumeric('touchdownPoint', 0, 1, 35),
 	];
 }

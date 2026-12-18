@@ -1,11 +1,10 @@
+import type { AccountRef } from '../bankAccount.js';
 import type { FinTSConfig } from '../config.js';
 import type { Message } from '../message.js';
 import type { Segment } from '../segment.js';
-import { HIEKA, type HIEKASegment } from '../segments/HIEKA.js';
 import { HIEKP, type HIEKPSegment } from '../segments/HIEKP.js';
-import { HKEKA, type HKEKASegment, type StatementFormat } from '../segments/HKEKA.js';
-import type { HIEKASParameter } from '../segments/HIEKAS.js';
 import type { HIEKPSParameter } from '../segments/HIEKPS.js';
+import { StatementFormat } from '../segments/HKEKA.js';
 import { HKEKP, type HKEKPSegment } from '../segments/HKEKP.js';
 import { HKQTG } from '../segments/HKQTG.js';
 import type { ClientResponse } from './customerInteraction.js';
@@ -13,11 +12,10 @@ import { CustomerOrderInteraction } from './customerInteraction.js';
 import { StatementReceiptInteraction } from './statementReceiptInteraction.js';
 
 export interface StatementDocument {
-	/** 1 = MT940, 2 = ISO 8583, 3 = PDF */
+	/** Always PDF (HKEKP); the electronic statements (HKEKA) are the library's getElectronicStatements() */
 	format: StatementFormat;
 	/** The document bytes */
 	data: Uint8Array;
-	period?: { from: Date; to: Date };
 	/** Present when the bank wants the statement acknowledged (HKQTG); see `acknowledge` */
 	receiptCode?: string;
 }
@@ -35,8 +33,6 @@ export interface StatementDocumentRequest {
 	/** Statement number within the year; omit both number and year for the statements not yet collected */
 	statementNumber?: number;
 	statementYear?: number;
-	/** HKEKA only; default 3 (PDF) */
-	format?: StatementFormat;
 	/**
 	 * Confirm to the bank, in the same dialog, that the documents arrived (HKQTG), when the bank
 	 * wants it: it sent a receipt code, or its parameters say "Quittierung benötigt". Default false:
@@ -64,27 +60,26 @@ export function statementPdfBytes(latin1: string): Uint8Array {
 }
 
 /**
- * Fetches account statement documents (Kontoauszüge): HKEKP (PDF) or HKEKA (electronic statement).
+ * Fetches PDF account statement documents (Kontoauszüge, HKEKP). Flutgraben fork.
  */
 export class AccountStatementDocumentInteraction extends CustomerOrderInteraction {
 	constructor(
-		public accountNumber: string,
+		public account: AccountRef,
 		public request: StatementDocumentRequest = {},
-		usePdfSegment = true,
 	) {
-		super(usePdfSegment ? HKEKP.Id : HKEKA.Id, usePdfSegment ? HIEKP.Id : HIEKA.Id);
+		super(HKEKP.Id, HIEKP.Id);
 	}
 
 	createSegments(init: FinTSConfig): Segment[] {
-		const bankAccount = init.getBankAccount(this.accountNumber);
+		const bankAccount = init.getBankAccount(this.account);
 		// A UPD that lists the account's transactions and leaves this one out is a refusal;
 		// a UPD with no per-account list leaves the decision to the bank.
 		if (
 			bankAccount.allowedTransactions?.length &&
-			!init.isAccountTransactionSupported(this.accountNumber, this.segId)
+			!init.isAccountTransactionSupported(this.account, this.segId)
 		) {
 			throw Error(
-				`Account ${this.accountNumber} does not support business transaction '${this.segId}'`,
+				`Account ${bankAccount.accountNumber} does not support business transaction '${this.segId}'`,
 			);
 		}
 		const version = init.getMaxSupportedTransactionVersion(this.segId);
@@ -92,56 +87,29 @@ export class AccountStatementDocumentInteraction extends CustomerOrderInteractio
 			throw Error(`The bank does not support business transaction '${this.segId}'`);
 		}
 		const { statementNumber, statementYear } = this.request;
-
-		if (this.segId === HKEKP.Id) {
-			const hkekp: HKEKPSegment = {
-				header: { segId: HKEKP.Id, segNr: 0, version },
-				account: {
-					iban: bankAccount.iban,
-					bic: bankAccount.bic,
-					accountNumber: bankAccount.accountNumber,
-					subAccountId: bankAccount.subAccountId,
-					bank: bankAccount.bank,
-				},
-				statementNumber,
-				statementYear,
-			};
-			return [hkekp];
-		}
-
-		const hkeka: HKEKASegment = {
-			header: { segId: HKEKA.Id, segNr: 0, version },
+		const hkekp: HKEKPSegment = {
+			header: { segId: HKEKP.Id, segNr: 0, version },
 			account: {
+				iban: bankAccount.iban,
+				bic: bankAccount.bic,
 				accountNumber: bankAccount.accountNumber,
 				subAccountId: bankAccount.subAccountId,
 				bank: bankAccount.bank,
 			},
-			format: this.request.format ?? 3,
 			statementNumber,
 			statementYear,
 		};
-		return [hkeka];
+		return [hkekp];
 	}
 
 	handleResponse(response: Message, clientResponse: StatementDocumentResponse) {
 		clientResponse.documents = [];
-		if (this.segId === HKEKP.Id) {
-			for (const s of response.findAllSegments<HIEKPSegment>(HIEKP.Id)) {
-				clientResponse.documents.push({
-					format: 3,
-					data: statementPdfBytes(s.document),
-					receiptCode: s.receiptCode || undefined,
-				});
-			}
-		} else {
-			for (const s of response.findAllSegments<HIEKASegment>(HIEKA.Id)) {
-				clientResponse.documents.push({
-					format: s.format as StatementFormat,
-					data: s.format === 3 ? statementPdfBytes(s.document) : toBytes(s.document),
-					period: s.period,
-					receiptCode: s.receiptCode || undefined,
-				});
-			}
+		for (const s of response.findAllSegments<HIEKPSegment>(HIEKP.Id)) {
+			clientResponse.documents.push({
+				format: StatementFormat.PDF,
+				data: statementPdfBytes(s.document),
+				receiptCode: s.receiptCode || undefined,
+			});
 		}
 		this.queueReceipt(clientResponse.documents);
 	}
@@ -154,7 +122,7 @@ export class AccountStatementDocumentInteraction extends CustomerOrderInteractio
 		if (!this.request.acknowledge || documents.length === 0 || !this.dialog) return;
 		const config = this.dialog.config;
 		if (!config.isTransactionSupported(HKQTG.Id)) return;
-		const params = config.getTransactionParameters<HIEKPSParameter | HIEKASParameter>(this.segId);
+		const params = config.getTransactionParameters<HIEKPSParameter>(this.segId);
 		const codes = documents.map((d) => d.receiptCode).filter((c): c is string => !!c);
 		if (codes.length === 0 && !params?.receiptRequired) return;
 		this.dialog.addCustomerInteraction(new StatementReceiptInteraction(codes), true);

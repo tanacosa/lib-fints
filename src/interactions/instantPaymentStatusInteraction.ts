@@ -1,3 +1,4 @@
+import type { AccountRef } from '../bankAccount.js';
 import { InstantPaymentStatus } from '../codes.js';
 import type { FinTSConfig } from '../config.js';
 import type { Message } from '../message.js';
@@ -45,7 +46,7 @@ function painCreditTransferFormats(config: FinTSConfig): string[] {
  */
 export class InstantPaymentStatusInteraction extends CustomerOrderInteraction {
 	constructor(
-		public accountNumber: string,
+		public accountNumber: AccountRef,
 		public orderId: string,
 	) {
 		super(HKIPS.Id, HIIPS.Id);

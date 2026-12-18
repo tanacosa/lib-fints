@@ -1,7 +1,7 @@
 {
 	"name": "@flutgraben/lib-fints",
-	"version": "1.4.11-flutgraben.0",
-	"description": "Flutgraben fork of lib-fints with HKCCS (SEPA credit transfer), HKIPZ (SEPA Instant), HKVPP and HKEKP/HKEKA (statement documents) built in. Typescript/Javascript client for Online-Banking via FinTS 3.0 PIN/TAN.",
+	"version": "1.8.0-beta.1-flutgraben.0",
+	"description": "Flutgraben fork of lib-fints 1.8: adds SEPA Instant (HKIPZ, HKIPS), PDF statements (HKEKP, HKQTG) and the name check on every answer (ClientResponse.payeeVerification). Typescript/Javascript client for Online-Banking via FinTS 3.0 PIN/TAN.",
 	"engines": {
 		"node": ">=18.0.0"
 	},
@@ -22,12 +22,9 @@
 		},
 		"./*": "./*"
 	},
-	"publishConfig": {
-		"access": "public"
-	},
 	"scripts": {
-		"build": "rm -rf ./dist && tsc",
-		"pack": "pnpm run build && pnpm pack --pack-destination ~/npm-repo",
+		"build": "rm -rf ./dist && tsc && biome check",
+		"lint": "biome check --fix",
 		"test": "vitest",
 		"preprepare": "pnpm run build"
 	},
@@ -42,15 +39,18 @@
 	"license": "LGPL-2.1-or-later",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/robocode13/lib-fints.git"
+		"url": "git+https://github.com/tanacosa/lib-fints.git"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.3.10",
-		"@types/node": "^20.19.30",
+		"@types/node": "^20.19.41",
 		"typescript": "^5.9.3",
-		"vitest": "^4.0.17"
+		"vitest": "^4.1.12"
 	},
 	"dependencies": {
-		"fast-xml-parser": "^5.3.3"
+		"fast-xml-parser": "^5.12.1"
+	},
+	"publishConfig": {
+		"access": "public"
 	}
 }

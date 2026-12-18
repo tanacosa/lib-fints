@@ -1,4 +1,4 @@
-import { Numeric } from '../dataElements/Numeric.js';
+import { AlphaNumeric } from '../dataElements/AlphaNumeric.js';
 import { YesNo } from '../dataElements/YesNo.js';
 import {
 	BusinessTransactionParameter,
@@ -8,28 +8,29 @@ import {
 export type HIEKASSegment = BusinessTransactionParameterSegment<HIEKASParameter>;
 
 export type HIEKASParameter = {
-	statementNumberAllowed?: boolean;
-	/** Quittierung benötigt: each statement is to be acknowledged with HKQTG */
-	receiptRequired?: boolean;
-	entryCountAllowed?: boolean;
-	/** 1 MT940, 2 ISO 8583, 3 PDF */
-	supportedFormats?: number[];
+	/** Whether a specific statement may be requested by number and year */
+	indexAllowed: boolean;
+	/** Whether the bank expects each fetched statement to be acknowledged with its receipt */
+	receiptRequired: boolean;
+	/** Whether the number of entries may be limited */
+	maxEntryCountAllowed: boolean;
+	/** The statement formats the bank supports, see StatementFormat */
+	supportedFormats: string[];
 };
 
 /**
- * Parameters for HKEKA (Parameter Kontoauszug).
- * See the Data Dictionary "Parameter Kontoauszug" (2022-04-15).
+ * Parameters for the HKEKA business transaction (electronic account statements)
  */
 export class HIEKAS extends BusinessTransactionParameter {
 	static Id = 'HIEKAS';
-	version = 3;
+	version = 5;
 
 	constructor() {
 		super(HIEKAS.Id, [
-			new YesNo('statementNumberAllowed', 0, 1),
-			new YesNo('receiptRequired', 0, 1),
-			new YesNo('entryCountAllowed', 0, 1),
-			new Numeric('supportedFormats', 0, 9, 1),
+			new YesNo('indexAllowed', 1, 1),
+			new YesNo('receiptRequired', 1, 1),
+			new YesNo('maxEntryCountAllowed', 1, 1),
+			new AlphaNumeric('supportedFormats', 1, 9, 1),
 		]);
 	}
 }
