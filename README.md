@@ -1,6 +1,6 @@
 [![Node.js CI with pnpm](https://github.com/robocode13/lib-fints/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/robocode13/lib-fints/actions/workflows/ci.yml)
 
-> **Flutgraben fork** (`@flutgraben/lib-fints`): lib-fints 1.8.0-beta.1 plus SEPA Instant (HKIPZ, `getInstantPaymentStatus` via HKIPS), PDF statements (`getStatementDocuments` via HKEKP, with the HKQTG receipt) and the name check on every answer (`ClientResponse.payeeVerification`, with the helpers `payeeVerificationFormat`, `payeeVerificationRequest` and `payeeVerificationRelease` for callers that build their own payment order on `Dialog`; they use the library's HIVPP and pain.002 reading). Everything else is upstream's.
+> **Flutgraben fork** (`@flutgraben/lib-fints`): lib-fints 1.8.0-beta.1 plus SEPA Instant (HKIPZ, `getInstantPaymentStatus` via HKIPS), PDF statements (`getStatementDocuments` via HKEKP, with the HKQTG receipt), payments not booked yet (`StatementResponse.pendingDocuments`) and the name check on every answer (`ClientResponse.payeeVerification`, with the helpers `payeeVerificationFormat`, `payeeVerificationRequest` and `payeeVerificationRelease` for callers that build their own payment order on `Dialog`; they use the library's HIVPP and pain.002 reading). Everything else is upstream's.
 
 
 # Lib-FinTS
@@ -343,6 +343,8 @@ The `bankingInformation` is primarily obtained through the `synchronize()` calls
 ### Statements as the bank sent them
 
 Besides the parsed `statements`, a statement response carries `rawDocuments`: the documents exactly as the bank sent them. For CAMT that is one XML document per booking day (already decoded to a string), for MT940 the whole stream as one document. Each entry has the decoded `content` and the exact `bytes` of the bank, before any decoding, for archiving and hashing. For MT940 the stream the bank spread over several segments is joined into one document, so its bytes are the concatenation. Use them to run your own parser, to archive the original, or to treat downloaded and uploaded statements alike.
+
+A CAMT answer can also carry payments the bank lists but has not booked yet. They come as `pendingDocuments`, in the same shape, and never reach `statements`: they can still change or disappear.
 
 ```typescript
 const response = await client.getAccountStatements(account, from, to);

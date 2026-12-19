@@ -3,7 +3,7 @@ import type { AccountRef } from '../bankAccount.js';
 import { CamtParser } from '../camtParser.js';
 import type { FinTSConfig } from '../config.js';
 import type { Message } from '../message.js';
-import { rawDocument } from '../rawDocument.js';
+import { type RawDocument, rawDocument } from '../rawDocument.js';
 import type { Segment } from '../segment.js';
 import { HICAZ, type HICAZSegment } from '../segments/HICAZ.js';
 import type { HICAZSParameter } from '../segments/HICAZS.js';
@@ -14,6 +14,17 @@ import {
 	CustomerOrderInteraction,
 	type StatementResponse,
 } from './customerInteraction.js';
+
+function camtDocument(camtMessage: string): RawDocument {
+	// The regex looks for the XML declaration `<?xml ... ?>`
+	// and checks if it contains the attribute encoding="UTF-8".
+	// The 'i' flag makes the match case-insensitive (e.g., for "utf-8").
+	const isUtf8Encoded = /<\?xml[^>]*encoding="UTF-8"[^>]*\?>/i.test(camtMessage);
+	// camtMessage is initially encoded as 'latin1' (ISO-8859-1), but actually contains UTF-8 data.
+	// Therefore, we need to first convert it back to a buffer using 'latin1', and then decode it as 'utf8'.
+	const content = isUtf8Encoded ? Buffer.from(camtMessage, 'latin1').toString('utf8') : camtMessage;
+	return rawDocument('camt', content, camtMessage);
+}
 
 export class StatementInteractionCAMT extends CustomerOrderInteraction {
 	constructor(
@@ -57,32 +68,26 @@ export class StatementInteractionCAMT extends CustomerOrderInteraction {
 		const statementResponse = response as StatementResponse;
 		statementResponse.statements ??= [];
 		statementResponse.rawDocuments ??= [];
+		statementResponse.pendingDocuments ??= [];
 	}
 
 	handleResponse(response: Message, clientResponse: StatementResponse) {
 		// A response the bank spread over several messages arrives as several HICAZ
 		// segments, each carrying its own share of the CAMT documents. Taking only the
 		// first one would silently drop everything after it.
-		const camtMessages = response
-			.findAllSegments<HICAZSegment>(HICAZ.Id)
-			.flatMap((segment) => segment.bookedTransactions ?? []);
+		const segments = response.findAllSegments<HICAZSegment>(HICAZ.Id);
 
 		clientResponse.statements = [];
 
 		// Decode every document first, so callers get all of them as the bank sent them,
 		// even when the built-in parser fails on one
-		const xmlStrings = camtMessages.map((camtMessage) => {
-			// The regex looks for the XML declaration `<?xml ... ?>`
-			// and checks if it contains the attribute encoding="UTF-8".
-			// The 'i' flag makes the match case-insensitive (e.g., for "utf-8").
-			const isUtf8Encoded = /<\?xml[^>]*encoding="UTF-8"[^>]*\?>/i.test(camtMessage);
-			// camtMessage is initially encoded as 'latin1' (ISO-8859-1), but actually contains UTF-8 data.
-			// Therefore, we need to first convert it back to a buffer using 'latin1', and then decode it as 'utf8'.
-			return isUtf8Encoded ? Buffer.from(camtMessage, 'latin1').toString('utf8') : camtMessage;
-		});
-		clientResponse.rawDocuments = xmlStrings.map((content, index) =>
-			rawDocument('camt', content, camtMessages[index]),
-		);
+		clientResponse.rawDocuments = segments
+			.flatMap((segment) => segment.bookedTransactions ?? [])
+			.map(camtDocument);
+		clientResponse.pendingDocuments = segments
+			.flatMap((segment) => segment.notedTransactions ?? [])
+			.map(camtDocument);
+		const xmlStrings = clientResponse.rawDocuments.map((document) => document.content);
 
 		if (xmlStrings.length > 0) {
 			// A parse failure propagates: the response then fails (success=false) instead of

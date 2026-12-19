@@ -26,6 +26,7 @@ const MT940 =
 type Response = {
 	statements: unknown[];
 	rawDocuments?: { format: string; content: string; bytes: Uint8Array }[];
+	pendingDocuments?: { content: string }[];
 };
 
 describe('rawDocuments: statements as the bank sent them', () => {
@@ -83,5 +84,35 @@ describe('rawDocuments: statements as the bank sent them', () => {
 		const [raw] = clientResponse.rawDocuments ?? [];
 		expect(raw.content).toBe(document);
 		expect(Array.from(raw.bytes)).toEqual(Array.from(bankBytes));
+	});
+
+	it('CAMT: payments not booked yet come apart from the booked ones, and are not parsed', () => {
+		const pending = (doc: string) =>
+			`HICAZ:5:1+DE991234567123456:BANK12+${CAMT_DESCRIPTOR}++@${doc.length}@${doc}'`;
+		const message = Message.decode(`${pending(camt('P1'))}${pending(camt('P2'))}`);
+		const clientResponse: Response = { statements: [] };
+		// only the booked documents go through the parser, so a pending one cannot fail the answer
+		new StatementInteractionCAMT('123').handleResponse(message, clientResponse as never);
+
+		expect(clientResponse.pendingDocuments?.map((d) => d.content)).toEqual([
+			camt('P1'),
+			camt('P2'),
+		]);
+		expect(clientResponse.rawDocuments).toEqual([]);
+		expect(clientResponse.statements).toEqual([]);
+	});
+
+	it('CAMT: booked and pending in one segment', () => {
+		const b = camt('B');
+		const p = camt('P');
+		const message = Message.decode(
+			`HICAZ:5:1+DE991234567123456:BANK12+${CAMT_DESCRIPTOR}+@${b.length}@${b}+@${p.length}@${p}'`,
+		);
+		const clientResponse: Response = { statements: [] };
+		expect(() =>
+			new StatementInteractionCAMT('123').handleResponse(message, clientResponse as never),
+		).toThrow();
+		expect(clientResponse.rawDocuments?.map((d) => d.content)).toEqual([b]);
+		expect(clientResponse.pendingDocuments?.map((d) => d.content)).toEqual([p]);
 	});
 });

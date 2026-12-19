@@ -64,6 +64,12 @@ export interface StatementResponse extends ClientResponse {
 	 * bank before any decoding, for archiving and hashing.
 	 */
 	rawDocuments?: RawDocument[];
+	/**
+	 * CAMT only: the documents of payments the bank lists but has not booked yet (HICAZ "noted"),
+	 * as the bank sent them. They are never part of `statements` or `rawDocuments`, and the
+	 * built-in parser does not read them. Empty when the bank sent none.
+	 */
+	pendingDocuments?: RawDocument[];
 }
 
 export abstract class CustomerInteraction {

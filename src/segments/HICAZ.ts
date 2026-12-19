@@ -11,7 +11,8 @@ import { SegmentDefinition } from '../segmentDefinition.js';
 export type HICAZSegment = Segment & {
 	account: InternationalAccount;
 	camtDescriptor: string;
-	bookedTransactions: string[];
+	/** Absent when the bank lists only payments not booked yet */
+	bookedTransactions?: string[];
 	notedTransactions?: string[];
 };
 
@@ -28,7 +29,7 @@ export class HICAZ extends SegmentDefinition {
 	elements = [
 		new InternationalAccountGroup('account', 1, 1),
 		new Text('camtDescriptor', 1, 1), // camt-Descriptor (single format used)
-		new DataGroup('bookedTransactions', [new Binary('camtMessage', 1, 99)], 1, 1), // Booked CAMT transactions
+		new DataGroup('bookedTransactions', [new Binary('camtMessage', 1, 99)], 0, 1), // Booked CAMT transactions
 		new DataGroup('notedTransactions', [new Binary('camtMessage', 1, 99)], 0, 1), // Noted CAMT transactions
 	];
 }

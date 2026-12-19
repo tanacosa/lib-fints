@@ -1,6 +1,6 @@
 {
 	"name": "@flutgraben/lib-fints",
-	"version": "1.8.0-beta.1-flutgraben.1",
+	"version": "1.8.0-beta.1-flutgraben.2",
 	"description": "Flutgraben fork of lib-fints 1.8: adds SEPA Instant (HKIPZ, HKIPS), PDF statements (HKEKP, HKQTG) and the name check on every answer (ClientResponse.payeeVerification). Typescript/Javascript client for Online-Banking via FinTS 3.0 PIN/TAN.",
 	"engines": {
 		"node": ">=18.0.0"
